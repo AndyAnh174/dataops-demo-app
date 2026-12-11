@@ -72,8 +72,56 @@ Vào tab **Actions**, chọn workflow **CI/CD with DataOps telemetry** rồi **R
 - `duplicate`: tạo khóa `customer_id` trùng.
 - `range`: tạo tuổi và số tiền ngoài miền hợp lệ.
 - `volume`: giảm số dòng xuống dưới ngưỡng tối thiểu.
+- `unit_shift`: 25 % số tiền bị gửi theo đơn vị nghìn. Cả 6 check vẫn đạt; chỉ model bất thường
+  của Platform bắt được qua profile của batch (lỗi "lặng").
 
 Với một fault scenario, stage `data-quality` vẫn ghi report trước khi thoát mã `2`. DataOps Agent upload report, gửi stage log và trạng thái `FAILED`; các stage publish/deploy phía sau không chạy. Chạy lại với `none` để thấy luồng thành công.
+
+## Báo cáo chất lượng dữ liệu schema 1.1
+
+Mỗi lần chạy, pipeline sinh một batch có biến động thật (số dòng, tuổi, số tiền thay đổi theo
+`--seed`, mặc định lấy `GITHUB_RUN_NUMBER`) và ghi thêm `profile` vào report: tỉ lệ null/trùng của
+`customer_id`, trung bình và độ lệch của `age`, phân phối `log10(amount)`. Platform lưu các profile
+này, train model bất thường riêng cho project khi đủ 30 batch bình thường, và chấm điểm mọi batch sau đó.
+
+## Demo local với DataOps Platform v0.2.0
+
+Không cần runner, VPS hay GitHub: [`scripts/local_demo.py`](scripts/local_demo.py) chạy stage
+`data-quality` như runner và báo về Platform bằng client một file
+[`ops/dataops/dataops-cli.py`](ops/dataops/dataops-cli.py) (lấy từ `$DATAOPS_URL/agent/dataops-cli.py`).
+
+1. Chạy Platform (`compose.release.yaml` của repo Platform) với
+   `DATAOPS_AUTOMATIC_RECOVERY_ENABLED=true` và `DATAOPS_RECOVERY_WEBHOOK_URL=http://host.docker.internal:9099/`.
+2. Trên console: tạo project GitHub Actions `AndyAnh174/dataops-demo-app`, tạo Agent token.
+3. Khởi động: 40 lần chạy sạch để Platform học batch bình thường.
+
+   ```bash
+   cd data_pipeline
+   DATAOPS_URL=http://localhost:8000 DATAOPS_TOKEN=<token> uv run python ../scripts/local_demo.py warmup
+   ```
+
+4. Train model trên máy Platform rồi khởi động lại Platform:
+
+   ```bash
+   python -m dataops_control_plane.anomaly_cli train --provider github \
+     --project-ref AndyAnh174/dataops-demo-app --out models
+   ```
+
+5. Chạy 4 kịch bản (thêm `DATAOPS_RECOVERY_WEBHOOK_SECRET` giống Platform):
+
+   ```bash
+   uv run python ../scripts/local_demo.py demo
+   ```
+
+| Run | Tình huống | Kết quả |
+|---|---|---|
+| #41 | batch sạch | 6/6 check đạt, model đồng ý, SUCCESS |
+| #42 | thiếu 10 `customer_id` | Great Expectations fail (exit 2) → QUARANTINE tự động |
+| #43 | `unit_shift` | 6/6 check đạt nhưng model giữ batch (exit 3) → QUARANTINE tự động |
+| #44 | nguồn xuất đơn hàng timeout | RCA `SOURCE_TIMEOUT` → RETRY tự động |
+
+Job phục hồi trong script kiểm tra chữ ký HMAC của webhook, thực sự chạy lại hoặc cách ly batch
+bằng code của pipeline, rồi báo kết quả kiểm tra lại bằng `dataops-cli verify`.
 
 ## Recovery M6
 

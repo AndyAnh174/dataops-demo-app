@@ -16,8 +16,9 @@ def main() -> int:
         type=Path,
         default=Path("artifacts/recovery-verification.json"),
     )
+    parser.add_argument("--seed", type=int, default=None, help="seed of the held batch")
     arguments = parser.parse_args()
-    return execute_quarantine_recovery(arguments.scenario, arguments.output)
+    return execute_quarantine_recovery(arguments.scenario, arguments.output, arguments.seed)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ import pytest
 
 from dataops_demo_pipeline import pipeline as pipeline_module
 from dataops_demo_pipeline.pipeline import (
+    batch_profile,
+    build_dataframe,
     execute_pipeline,
     validate_scenario,
 )
@@ -12,7 +14,7 @@ from dataops_demo_pipeline.pipeline import (
 def test_healthy_dataset_passes_the_versioned_contract() -> None:
     report = validate_scenario("none")
 
-    assert report["schema_version"] == "1.0"
+    assert report["schema_version"] == "1.1"
     assert report["contract"] == {"name": "customer-orders", "version": "1.0.0"}
     assert report["scenario"] == "none"
     assert report["success"] is True
@@ -90,3 +92,51 @@ def test_quarantine_recovery_rejects_non_row_level_scenarios(
 ) -> None:
     with pytest.raises(ValueError, match="does not support"):
         pipeline_module.execute_quarantine_recovery(scenario, tmp_path / "verification.json")
+
+
+def test_report_carries_a_numeric_profile_for_the_anomaly_model() -> None:
+    report = validate_scenario("none", seed=7)
+
+    profile = report["profile"]
+    assert set(profile) == {
+        "null_rate.customer_id",
+        "duplicate_rate.customer_id",
+        "mean.age",
+        "std.age",
+        "log10_amount.mean",
+        "log10_amount.std",
+        "log10_amount.p05",
+        "log10_amount.p95",
+    }
+    assert profile["null_rate.customer_id"] == 0.0
+    assert 2.5 < profile["log10_amount.mean"] < 3.3
+
+
+def test_seeded_batches_vary_like_real_runs_but_stay_valid() -> None:
+    first, second = (validate_scenario("none", seed=seed) for seed in (1, 2))
+
+    assert first["success"] and second["success"]
+    assert first["profile"] != second["profile"]
+    assert 180 <= first["dataset"]["row_count"] <= 240
+
+
+def test_unit_shift_passes_every_rule_but_moves_the_profile() -> None:
+    clean = validate_scenario("none", seed=11)
+    shifted = validate_scenario("unit_shift", seed=11)
+
+    assert shifted["success"] is True
+    assert shifted["summary"]["failed"] == 0
+    assert shifted["profile"]["log10_amount.p05"] < clean["profile"]["log10_amount.p05"] - 2
+
+
+def test_quarantine_holds_back_the_unit_shifted_rows(tmp_path) -> None:
+    output = tmp_path / "recovery-verification.json"
+
+    exit_code = pipeline_module.execute_quarantine_recovery("unit_shift", output, seed=11)
+
+    verification = json.loads(output.read_text(encoding="utf-8"))
+    released = build_dataframe("unit_shift", 11)
+    suspect = int((released["amount"] < 5.0).sum())
+    assert exit_code == 0
+    assert verification["rows_quarantined"] == suspect
+    assert batch_profile(released)["log10_amount.p05"] < 1
