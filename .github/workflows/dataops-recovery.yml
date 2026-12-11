@@ -44,7 +44,8 @@ jobs:
     runs-on: [self-hosted, linux, x64, dataops-demo]
     timeout-minutes: 30
     env:
-      DATAOPS_URL: http://127.0.0.1:18080
+      # Repository variable DATAOPS_URL overrides the VPS default (e.g. http://platform:8000).
+      DATAOPS_URL: ${{ vars.DATAOPS_URL || 'http://127.0.0.1:18080' }}
       PARAMETERS_JSON: ${{ inputs.parameters_json }}
 
     steps:
@@ -92,16 +93,19 @@ jobs:
 
       - name: Roll back to approved immutable images
         if: inputs.recovery_action == 'ROLLBACK_IMAGE'
+        env:
+          IMAGE_OWNER: ${{ github.repository_owner }}
         run: |
           set -Eeuo pipefail
           mapfile -t VALUES < <(python3 -c '
           import json, os, re
+          owner = re.escape(os.environ["IMAGE_OWNER"].lower())
           value = json.loads(os.environ["PARAMETERS_JSON"])
           web = value.get("target_web_image", "")
           api = value.get("target_api_image", "")
           revision = value.get("revision", "")
-          assert re.fullmatch(r"ghcr\.io/andyanh174/dataops-demo-web:sha-[0-9a-f]{40}", web)
-          assert re.fullmatch(r"ghcr\.io/andyanh174/dataops-demo-api:sha-[0-9a-f]{40}", api)
+          assert re.fullmatch(rf"ghcr\.io/{owner}/dataops-demo-web:sha-[0-9a-f]{{40}}", web)
+          assert re.fullmatch(rf"ghcr\.io/{owner}/dataops-demo-api:sha-[0-9a-f]{{40}}", api)
           assert re.fullmatch(r"[0-9a-f]{40}", revision)
           print(web); print(api); print(revision)
           ')

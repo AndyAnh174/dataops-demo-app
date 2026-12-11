@@ -126,6 +126,32 @@ Không cần runner, VPS hay GitHub: [`scripts/local_demo.py`](scripts/local_dem
 Job phục hồi trong script kiểm tra chữ ký HMAC của webhook, thực sự chạy lại hoặc cách ly batch
 bằng code của pipeline, rồi báo kết quả kiểm tra lại bằng `dataops-cli verify`.
 
+## CI thật trên máy mình (runner trong container)
+
+Chạy workflow GitHub Actions thật của repo (hoặc bản fork) trên máy, không cần VPS: Platform và
+self-hosted runner cùng chạy bằng `compose.runner.yaml` của
+[dataops-control-plane](https://github.com/AndyAnh174/dataops-control-plane) (xem
+`deploy/github-runner/README.md` ở repo đó).
+
+1. Trên console: project GitHub Actions với Repository = `<owner>/<repo>` của repo này, tạo Agent token.
+2. Runner: `DATAOPS_RUNNER_LABELS=dataops-demo` (nhãn mà workflow yêu cầu), URL và registration
+   token của repo, rồi `docker compose -f compose.release.yaml -f compose.runner.yaml up -d --build`.
+3. Repo → Settings → Secrets and variables → Actions: secret `DATAOPS_TOKEN`, variable
+   `DATAOPS_URL=http://platform:8000`. Với bản fork, mở tab **Actions** và bật workflow.
+4. Model bất thường cần ≥ 30 batch bình thường. Mỗi lần CI thật build cả web và API nên chậm; có thể
+   nạp nhanh bằng `DATAOPS_PROJECT_REF=<owner>/<repo>` + `scripts/local_demo.py warmup`, train model
+   (`--project-ref <owner>/<repo>`) rồi restart Platform.
+5. Actions → **CI/CD with DataOps telemetry** → **Run workflow**, chọn `fault_scenario`:
+   - `none`: test, build image, quét Trivy, push lên `ghcr.io/<owner>/dataops-demo-*`, deploy; app chạy ở
+     `http://localhost:8088`.
+   - `null_rate`, `range`, ...: dừng ở `data-quality`, Platform mở incident và (khi có
+     `DATAOPS_GITHUB_RECOVERY_TOKEN`) chạy workflow **DataOps Recovery** trên cùng runner.
+   - `unit_shift`: kiểm thử đều đạt nhưng cổng bất thường của Agent giữ batch (`anomaly_gate`), không
+     build, không deploy.
+
+Trên VPS gốc không cần đổi gì: không có variable `DATAOPS_URL` thì workflow dùng
+`http://127.0.0.1:18080`, và `DATAOPS_CI_DIR` không đặt thì vẫn là `/opt/dataops-demo`.
+
 ## Recovery M6
 
 Workflow recovery không được gọi trực tiếp trong demo bình thường. Control Plane gọi nó bằng
