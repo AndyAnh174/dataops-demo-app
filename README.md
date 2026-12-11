@@ -93,6 +93,9 @@ Không cần runner, VPS hay GitHub: [`scripts/local_demo.py`](scripts/local_dem
 1. Chạy Platform (`compose.release.yaml` của repo Platform) với
    `DATAOPS_AUTOMATIC_RECOVERY_ENABLED=true` và `DATAOPS_RECOVERY_WEBHOOK_URL=http://host.docker.internal:9099/`.
 2. Trên console: tạo project GitHub Actions `AndyAnh174/dataops-demo-app`, tạo Agent token.
+   Repository của project phải trùng `DATAOPS_PROJECT_REF` (mặc định `AndyAnh174/dataops-demo-app`);
+   khi dùng bản fork, có thể nhập tên fork trên console rồi đặt `DATAOPS_PROJECT_REF` giống hệt.
+   Script dừng ngay với thông báo rõ nếu Platform từ chối run (token sai project → 403).
 3. Khởi động: 40 lần chạy sạch để Platform học batch bình thường.
 
    ```bash
@@ -104,7 +107,7 @@ Không cần runner, VPS hay GitHub: [`scripts/local_demo.py`](scripts/local_dem
 
    ```bash
    python -m dataops_control_plane.anomaly_cli train --provider github \
-     --project-ref AndyAnh174/dataops-demo-app --out models
+     --project-ref <DATAOPS_PROJECT_REF> --out models
    ```
 
 5. Chạy 4 kịch bản (thêm `DATAOPS_RECOVERY_WEBHOOK_SECRET` giống Platform):

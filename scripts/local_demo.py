@@ -47,7 +47,8 @@ from dataops_demo_pipeline.pipeline import (  # noqa: E402
 
 CLI = ROOT / "ops" / "dataops" / "dataops-cli.py"
 WORKFLOW = "CI/CD with DataOps telemetry"
-PROJECT_REF = "AndyAnh174/dataops-demo-app"
+# Must equal the repository of the project created on the console (the token is bound to it).
+PROJECT_REF = os.environ.get("DATAOPS_PROJECT_REF", "").strip() or "AndyAnh174/dataops-demo-app"
 RUN_ID_BASE = 50_000_000_000
 MAX_SKEW_SECONDS = 300
 
@@ -79,8 +80,38 @@ class Run:
     def external_id(self) -> str:
         return f"{self.env['GITHUB_WORKFLOW']}#{self.env['GITHUB_RUN_ID']}"
 
+    def open(self, quiet: bool = False) -> None:
+        """`event RUNNING`; stop the demo when the platform did not accept the run."""
+        output = self._run_cli(("event", "RUNNING"), None)
+        if not (self.workspace / ".dataops-run-id").exists():
+            raise SystemExit(
+                f"The platform did not accept run #{self.number} for {PROJECT_REF}.\n"
+                f"{output.strip()}\n"
+                "Check DATAOPS_URL and DATAOPS_TOKEN, and that the project's repository on the "
+                f"console is exactly {PROJECT_REF} (provider GitHub Actions); otherwise set "
+                "DATAOPS_PROJECT_REF to the repository you entered there."
+            )
+        if not quiet:
+            self._print(output)
+
     def cli(self, *args: str, env: dict | None = None, quiet: bool = False) -> int:
-        result = subprocess.run(  # noqa: S603 - fixed interpreter and CLI path
+        result = self._completed(args, env)
+        if not quiet:
+            self._print(result.stdout + result.stderr)
+        return result.returncode
+
+    def _run_cli(self, args: tuple[str, ...], env: dict | None) -> str:
+        result = self._completed(args, env)
+        return result.stdout + result.stderr
+
+    @staticmethod
+    def _print(output: str) -> None:
+        for line in output.splitlines():
+            if line.startswith("dataops"):
+                print("           " + line, flush=True)
+
+    def _completed(self, args, env: dict | None) -> subprocess.CompletedProcess:
+        return subprocess.run(  # noqa: S603 - fixed interpreter and CLI path
             [sys.executable, str(CLI), *args],
             cwd=self.workspace,
             env={**self.env, **(env or {})},
@@ -88,11 +119,6 @@ class Run:
             text=True,
             encoding="utf-8",
         )
-        if not quiet:
-            for line in (result.stdout + result.stderr).splitlines():
-                if line.startswith("dataops"):
-                    print("           " + line, flush=True)
-        return result.returncode
 
     def write(self, name: str, text: str) -> Path:
         path = self.workspace / name
@@ -189,11 +215,11 @@ class RecoveryJob(BaseHTTPRequestHandler):
 
 
 def warmup(workdir: Path, runs: int) -> int:
-    say(f"warm-up: {runs} clean runs so the platform learns this project's normal batches")
+    say(f"warm-up: {runs} clean runs of {PROJECT_REF} so the platform learns its normal batches")
     failed = 0
     for number in range(1, runs + 1):
         run = Run(workdir, number)
-        run.cli("event", "RUNNING", quiet=True)
+        run.open(quiet=True)
         code = run.data_quality("none", seed=number, gate=False, quiet=True)
         run.cli(
             "event", "SUCCESS" if code == 0 else "FAILED", "--stage", "data-quality", quiet=True
@@ -220,7 +246,7 @@ def demo(workdir: Path, listen: str, first: int, wait_minutes: float) -> int:
     def start(number: int, title: str) -> Run:
         say(f"--- run #{number}: {title}")
         run = Run(workdir, number)
-        run.cli("event", "RUNNING")
+        run.open()
         return run
 
     plan = [
