@@ -2,6 +2,8 @@ version: 1
 
 reports:
   data_quality: artifacts/data-quality-report.json
+  # Agent with the anomaly gate: a batch the platform's model holds stops before build and deploy.
+  anomaly_gate: true
 
 pipeline:
   stages:
@@ -38,12 +40,14 @@ pipeline:
 
     - name: scan-images
       run: |
+        # DATAOPS_CI_DIR is set by the containerized runner (a path its Docker daemon shares).
+        CI_DIR="${DATAOPS_CI_DIR:-/opt/dataops-demo}"
         docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock \
-          --volume /opt/dataops-demo/trivy-cache:/root/.cache/trivy \
+          --volume "${CI_DIR}/trivy-cache:/root/.cache/trivy" \
           aquasec/trivy:0.74.0 image --exit-code 1 --severity CRITICAL --ignore-unfixed \
           "${IMAGE_PREFIX}-api:sha-${GITHUB_SHA}"
         docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock \
-          --volume /opt/dataops-demo/trivy-cache:/root/.cache/trivy \
+          --volume "${CI_DIR}/trivy-cache:/root/.cache/trivy" \
           aquasec/trivy:0.74.0 image --exit-code 1 --severity CRITICAL --ignore-unfixed \
           "${IMAGE_PREFIX}-web:sha-${GITHUB_SHA}"
 
@@ -58,7 +62,7 @@ pipeline:
 
     - name: deploy
       run: |
-        ./deploy/deploy.sh \
+        DEPLOY_ROOT="${DATAOPS_CI_DIR:-/opt/dataops-demo}/app" ./deploy/deploy.sh \
           "${IMAGE_PREFIX}-web:sha-${GITHUB_SHA}" \
           "${IMAGE_PREFIX}-api:sha-${GITHUB_SHA}" \
           "${GITHUB_SHA}"

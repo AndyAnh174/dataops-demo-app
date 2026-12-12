@@ -17,6 +17,7 @@ on:
           - duplicate
           - range
           - volume
+          - unit_shift
 
 permissions:
   contents: read
@@ -31,12 +32,15 @@ jobs:
     runs-on: [self-hosted, linux, x64, dataops-demo]
     timeout-minutes: 60
     env:
-      DATAOPS_URL: http://127.0.0.1:18080
-      IMAGE_PREFIX: ghcr.io/andyanh174/dataops-demo
+      # Repository variable DATAOPS_URL overrides the VPS default (e.g. http://platform:8000).
+      DATAOPS_URL: ${{ vars.DATAOPS_URL || 'http://127.0.0.1:18080' }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve image names for this repository owner
+        run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dataops-demo" >> "$GITHUB_ENV"
 
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -46,7 +50,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Run pipeline through DataOps Agent
-        uses: AndyAnh174/dataops-agent@v0
+        uses: AndyAnh174/dataops-agent@c93f5d24b0340289912290fcdcbb0456dc86e3d1 # main with anomaly gate
         env:
           DATAOPS_TOKEN: ${{ secrets.DATAOPS_TOKEN }}
           DATAOPS_FAULT_SCENARIO: ${{ inputs.fault_scenario || 'none' }}
